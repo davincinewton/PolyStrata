@@ -22,6 +22,7 @@ class AptRepo(unittest.TestCase):
     def test_known_and_unknown_distros(self):
         for osr, want in ({"ID": "ubuntu", "VERSION_ID": '"22.04"'}, "ubuntu2204"), \
                           ({"ID": "ubuntu", "VERSION_ID": '"24.04"'}, "ubuntu2404"), \
+                          ({"ID": "ubuntu", "VERSION_ID": '"26.04"'}, "ubuntu2604"), \
                           ({"ID": "debian", "VERSION_ID": '"12"'}, "debian12"), \
                           ({"ID": "debian", "VERSION_ID": '"13"'}, "debian13"), \
                           ({"ID": "debian", "VERSION_ID": '"11"'}, None), \
@@ -34,6 +35,7 @@ class AptRepo(unittest.TestCase):
         mint_22_3 = {"ID": "linuxmint", "ID_LIKE": '"ubuntu debian"', "VERSION_ID": '"22.3"',
                      "VERSION_CODENAME": "zena", "UBUNTU_CODENAME": "noble"}      # Linux Mint 22.3's os-release
         for osr, want in (mint_22_3, "ubuntu2404"), \
+                          ({"ID": "ubuntu", "VERSION_ID": '"26.04"', "UBUNTU_CODENAME": "resolute"}, "ubuntu2604"), \
                           ({"ID": "pop", "VERSION_ID": '"22.04"', "UBUNTU_CODENAME": "jammy"}, "ubuntu2204"), \
                           ({"ID": "linuxmint", "VERSION_ID": '"6"', "DEBIAN_CODENAME": "bookworm"}, "debian12"), \
                           ({"ID": "linuxmint", "VERSION_ID": '"21.3"', "UBUNTU_CODENAME": "jammy"}, "ubuntu2204"), \
@@ -82,6 +84,29 @@ class AptRepo(unittest.TestCase):
         self.assertEqual(nvcc, "/usr/local/cuda-13.1/bin/nvcc")
         self.assertIn("repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb", download.call_args[0][0])
         self.assertEqual(installed[-2:], ["cuda-toolkit-13-0", "cuda-toolkit-13-1"])
+
+    def test_ubuntu_26_04_falls_back_past_the_minors_its_repo_lacks(self):
+        # NVIDIA's ubuntu2604 repo carries no cuda-toolkit-13-0/13-1/13-2: setup must try them and stop at 13-3
+        installed = []
+
+        def fake_run(cmd, **kw):
+            if cmd[0:2] == ["sudo", "apt-get"] and cmd[2] == "install":
+                installed.append(cmd[-1])
+            return types.SimpleNamespace(returncode=100 if cmd[-1] in (
+                "cuda-toolkit-13-0", "cuda-toolkit-13-1", "cuda-toolkit-13-2") else 0)
+
+        with mock.patch.object(setup, "WIN", False), \
+                mock.patch.object(setup, "find_nvcc", side_effect=[(None, (0, 0)), ("/usr/local/cuda-13.3/bin/nvcc", (13, 3))]), \
+                mock.patch.object(setup.shutil, "which", lambda n: "/usr/bin/" + n), \
+                mock.patch("builtins.open", mock.mock_open(read_data='ID=ubuntu\nVERSION_ID="26.04"\n')), \
+                mock.patch.object(setup, "download") as download, \
+                mock.patch.object(setup, "run", side_effect=fake_run), \
+                contextlib.redirect_stdout(io.StringIO()):
+            nvcc, _ = setup.install_build_tools({"arch": "86", "archs": [86]}, True)
+        self.assertEqual(nvcc, "/usr/local/cuda-13.3/bin/nvcc")
+        self.assertIn("repos/ubuntu2604/x86_64/cuda-keyring_1.1-1_all.deb", download.call_args[0][0])
+        self.assertEqual(installed, ["cuda-toolkit-13-0", "cuda-toolkit-13-1", "cuda-toolkit-13-2",
+                                     "cuda-toolkit-13-3"])
 
     def test_ubuntu_still_installs_exactly_13_0(self):
         installed = []

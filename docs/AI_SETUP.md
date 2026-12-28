@@ -55,7 +55,7 @@ Requirements (details: [INSTALL.md](INSTALL.md#what-you-need)):
 - **RAM:** 32 GB or more (see step 3). **Disk:** 70 to 120 GB free, ideally on an NVMe SSD. **CPU:** x86-64 with AVX2.
   Without AVX2, setup still installs, as an experimental and slow build it compiles on the PC (10 to 20 minutes). Tell the
   user that before starting ([INSTALL.md](INSTALL.md#older-cpus-experimental)).
-- **OS:** Windows 10/11 or Linux. Ubuntu 22.04/24.04 and Debian 12/13 are fully automatic.
+- **OS:** Windows 10/11 or Linux. Ubuntu 22.04/24.04/26.04 and Debian 12/13 are fully automatic.
 
 Model support is separate from hardware support: each model's own needs are in step 3. If the PC does not meet them, say which part is missing and stop.
 
