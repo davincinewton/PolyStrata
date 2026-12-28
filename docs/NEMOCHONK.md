@@ -50,7 +50,9 @@ the K/IQ quantizations the quant layer and `gemm_iq_i8_grouped` cover); an unrea
 tensor named.
 
 Images are on by default (`--vision yes`; `--vision no` turns them off): setup also downloads the 3.4 GB
-`mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf` and writes the picture reader into the config. The Pixtral tower
+`mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf` and writes the picture reader into the config. The Unsloth sizes
+(`UD-Q4_K_XL`, `UD-Q8_K_XL`) use ISTA-DASLab's 1.8 GB `mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf` instead.
+The Pixtral tower
 runs on the GPU with CUDA or HIP builds (`vit_gpu.cu`; ~3.3 GiB of GPU memory at its 300-token limit, about 7 s to
 load and warm up) and on the CPU (`vit_cpu.cpp`) otherwise or with `--vision cpu`. Setup picks the GPU reader from
 23.5 GB of VRAM (`vision_gpu_min_gb`), so an RX 9070 XT 16 GB gets the CPU reader by default; `--vision gpu` builds and

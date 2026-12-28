@@ -159,6 +159,7 @@ HF_REVISIONS = {
     "lmstudio-community/Qwen3-Next-80B-A3B-Instruct-GGUF": "2dd69eccf76af19553d07170e3b5eea4951e3de6",  # 2026-12-18 (the two Q6_K shards the qwen3next port runs on, and the Q4_K_M file and three Q8_0 shards pinned the same day from this revision's LFS pointers)
     "AtomicChat/NemoChonk-Nano-95B-A7B-GGUF": "bba6846a4e3ac82f21905d03d70607fab2810fda",             # 2026-12-18 (Q4_K_M, BF16 vision encoder)
     "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF": "25d0e9572ce7fec24a70273d1b1e745f5f052290",         # 2026-12-18 (UD-Q4_K_XL, UD-Q8_K_XL, mmproj)
+    "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF": "e91443894077fb5c48c426c242fe05e277bf9137",  # 2026-12-24 (Q8_0 vision encoder for the Unsloth sizes)
 }
 
 
@@ -1435,18 +1436,25 @@ FAMILIES = {
                       "about": "MXFP4 routed experts, Q8_0 dense weights (Unsloth Dynamic; same memory as MXFP4_MOE)",
                       "hf": hf("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"),
                       "file": "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-0000{i}-of-00002.gguf",
-                      "shards": 2, "download_gb": 53.4, "ram_gb": 57, "arena_gb": 47.9, "vram_beside_gb": 7.2},
+                      "shards": 2, "download_gb": 53.4, "ram_gb": 57, "arena_gb": 47.9, "vram_beside_gb": 7.2,
+                      # pictures: ISTA-DASLab's Q8_0 Pixtral encoder (the family's BF16 one is AtomicChat's)
+                      "mmproj_hf": hf("ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF"),
+                      "mmproj": "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf", "vision_gb": 1.8},
                              "UD-Q8_K_XL": {
                       "about": "MXFP4 routed experts, BF16 dense weights (Unsloth Dynamic; larger dense weights)",
                       "hf": hf("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"),
                       "file": "UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-0000{i}-of-00002.gguf",
-                      "shards": 2, "download_gb": 58.0, "ram_gb": 62, "arena_gb": 47.9, "vram_beside_gb": 11.0}},
+                      "shards": 2, "download_gb": 58.0, "ram_gb": 62, "arena_gb": 47.9, "vram_beside_gb": 11.0,
+                      "mmproj_hf": hf("ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF"),
+                      "mmproj": "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf", "vision_gb": 1.8}},
                   "sha256": {"NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE-00001-of-00002.gguf":
                              (31282506496, "49135fb4e723d9f8756642bb64b0b9b3aa467a59a3498468509f462d72ab34ed"),
                              "NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE-00002-of-00002.gguf":
                              (22100037408, "d8b7bbf6b827438a287b2e8472941ebcc6c9eecf4861cc7115ca918d96e90bd7"),
                              "mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf":
                              (3375478720, "89b57b7d5c2a9b0085b7ea87cef42567d34dcf51c0918cce0d7f29bcd18fc4fd"),
+                             "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf":
+                             (1827190720, "fb2f2b7bd583683da7ed12e3db68cc5c8ce62071a074860758d26be878e9beac"),
                              "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf":
                              (49524185280, "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d"),
                              "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf":
@@ -12467,7 +12475,7 @@ def poly_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, 
         else:
             say()
             say(f"  Images: the model can also read pictures (screenshots, photos, scanned pages). This adds a "
-                f"{fam['vision_gb']} GB")
+                f"{d.get('vision_gb', fam['vision_gb'])} GB")
             say("  download and a compile of the image encoder, which " +
                 ("runs on the CPU in this version (a few seconds a picture)." if fam.get("vision_cpu_only") else
                  f"keeps ~{fam['vision_vram_gb']} GB of VRAM (--vision cpu: none, a few seconds a picture)."
@@ -12603,8 +12611,10 @@ def poly_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, 
     if guesser is not None and guesser.exists() and not done(guesser) and whole_shard(guesser):
         mark(guesser, "whole (checked against its own tensor directory)")
     have_guesser = guesser is None or guesser.exists() and (done(guesser) or bool(a.gguf_dir) or whole_shard(guesser))
-    # the image encoder, in the same places
-    mmproj = models_dir / fam["mmproj"] if vision != "none" else None
+    # the image encoder, in the same places; a size can ship its own (NemoChonk's Unsloth sizes:
+    # ISTA-DASLab's Q8_0 Pixtral encoder, where the family's BF16 one is AtomicChat's)
+    mmproj_name = d.get("mmproj", fam["mmproj"])
+    mmproj = models_dir / mmproj_name if vision != "none" else None
     if mmproj is not None and a.gguf_dir and not mmproj.exists():
         mmproj = Path(a.models_dir) / tag / mmproj.name
     # user-supplied mmproj: accept any file with "mmproj" in the name
@@ -12615,12 +12625,12 @@ def poly_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, 
         elif len(cands) > 1:
             names = ", ".join(f.name for f in sorted(cands))
             warn(f"found several files with 'mmproj' in {models_dir}: {names}\n"
-                 f"renaming one to exactly {fam['mmproj']}, or deleting the others")
+                 f"renaming one to exactly {mmproj_name}, or deleting the others")
     # a size from another repository can ship a draft model or an image encoder of the family's file names
     sha = {**fam["sha256"], **d.get("sha256", {})}
     shared_mmproj = None
     if mmproj is not None and a.gguf_dir and not mmproj.exists():
-        shared_mmproj = mmproj_beside(models_dir, fam["mmproj"], sha[fam["mmproj"]][0])
+        shared_mmproj = mmproj_beside(models_dir, mmproj_name, sha[mmproj_name][0])
         mmproj = shared_mmproj or mmproj
     have_mmproj = mmproj is None or mmproj.exists() and (done(mmproj) or bool(a.gguf_dir) or whole_shard(mmproj))
     on_disk = sum(f.stat().st_size for s in shards for f in (s, s.with_name(s.name + ".part")) if f.is_file()) / 1e9
@@ -12629,7 +12639,7 @@ def poly_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, 
     want_gb = (d["download_gb"] + (draft_bytes / 1e9 if _sg and use_guesser else 0.0)
                - (draft_bytes / 1e9 if not _sg and not use_guesser else 0.0))
     need = (0 if have_model and have_guesser else max(want_gb - on_disk, 0)) + \
-        (0 if have_mmproj else fam["vision_gb"]) + 2
+        (0 if have_mmproj else d.get("vision_gb", fam["vision_gb"])) + 2
     if free_gb(models_dir) < need:
         fail(f"not enough free disk space in {models_dir}: need ~{need:.0f} GB" +
              (f" ({on_disk:.0f} GB of the model is already there)" if on_disk >= 1 and not have_model else ""),
@@ -12705,7 +12715,7 @@ def poly_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, 
             _skip_or_verify(guesser, guesser.name)
     if mmproj is not None:
         if not have_mmproj:
-            download(d.get("mmproj_hf", fam["mmproj_hf"]) + fam["mmproj"], mmproj, "vision encoder")
+            download(d.get("mmproj_hf", fam["mmproj_hf"]) + mmproj_name, mmproj, "vision encoder")
         _skip_or_verify(mmproj, mmproj.name)
         ok(f"vision encoder: {mmproj}")
     ok("model file present")

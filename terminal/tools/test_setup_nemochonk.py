@@ -20,6 +20,7 @@ FAM = setup.FAMILIES["nemochonk"]
 FILE1 = "NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE-00001-of-00002.gguf"
 FILE2 = "NemoChonk-Nano-95B-A7B-Preview-MXFP4_MOE-00002-of-00002.gguf"
 MMPROJ = "mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf"
+MMPROJ_Q8 = "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
 U4 = [f"NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-0000{i}-of-00002.gguf" for i in (1, 2)]
 U8 = [f"NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-0000{i}-of-00002.gguf" for i in (1, 2)]
 QM = [f"NemoChonk-Nano-95B-A7B-Preview-Q4_K_M-0000{i}-of-00002.gguf" for i in (1, 2)]
@@ -54,6 +55,15 @@ class Pins(unittest.TestCase):
         self.assertEqual(FAM["vision_gpu_min_gb"], 23.5)
         self.assertEqual(FAM["mmproj"], MMPROJ)
         self.assertEqual(FAM["sha256"][MMPROJ], (3375478720, "89b57b7d5c2a9b0085b7ea87cef42567d34dcf51c0918cce0d7f29bcd18fc4fd"))
+        # the Unsloth sizes take ISTA-DASLab's Q8_0 Pixtral encoder, not the family's AtomicChat BF16 one
+        for model in ("UD-Q4_K_XL", "UD-Q8_K_XL"):
+            self.assertRegex(FAM["models"][model]["mmproj_hf"],
+                             r"^https://huggingface\.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF/"
+                             r"resolve/[0-9a-f]{40}/$")
+            self.assertEqual(FAM["models"][model]["mmproj"], MMPROJ_Q8)
+            self.assertEqual(FAM["models"][model]["vision_gb"], 1.8)
+        self.assertEqual(FAM["sha256"][MMPROJ_Q8],
+                         (1827190720, "fb2f2b7bd583683da7ed12e3db68cc5c8ce62071a074860758d26be878e9beac"))
         self.assertEqual(setup.POLY_GGUF_ARCHS["nemochonk"], ("nemochonk",))
         self.assertEqual(FAM["row_bytes"], 12288)
         self.assertEqual(FAM["default_context"], 65536)
@@ -135,6 +145,28 @@ class Main(unittest.TestCase):
         self.assertEqual(self.verified, [(U8[0], *FAM["sha256"][U8[0]]), (U8[1], *FAM["sha256"][U8[1]])])
         self.assertEqual(cfg["model_name"], "mistral-5-nano-ud-q8_k_xl")
         self.assertNotIn("vision", cfg)
+
+    def _unsloth_vision_install(self, model, files):
+        # one size per test: the harness returns the first strata-nemochonk-*.json it finds
+        self.downloads, self.runs, self.verified = [], [], []
+        code, out, cfg = self.main(["--vision", "yes"], family="nemochonk", model=model, ram=64.0, vram=16.0)
+        self.assertEqual(code, 0, out)
+        base = FAM["models"][model]["hf"]
+        self.assertEqual(self.downloads,
+                         [base + f"{model}/" + f for f in files]
+                         + [FAM["models"][model]["mmproj_hf"] + MMPROJ_Q8])
+        self.assertEqual(self.verified, [(f, *FAM["sha256"][f]) for f in files]
+                         + [(MMPROJ_Q8, *FAM["sha256"][MMPROJ_Q8])])
+        self.assertEqual(Path(cfg["vision"]["mmproj"]),
+                         self.t / "models" / f"nemochonk-{model}" / MMPROJ_Q8)
+        self.assertFalse(cfg["vision"]["gpu"])
+        self.assertIn("images: on (encoder on the CPU)", out)
+
+    def test_unsloth_ud_q4_k_xl_installs_with_the_q8_0_vision_encoder(self):
+        self._unsloth_vision_install("UD-Q4_K_XL", U4)
+
+    def test_unsloth_ud_q8_k_xl_installs_with_the_q8_0_vision_encoder(self):
+        self._unsloth_vision_install("UD-Q8_K_XL", U8)
 
     def test_atomicchat_q4_k_m_installs_from_its_folder(self):
         self.downloads, self.runs, self.verified = [], [], []
